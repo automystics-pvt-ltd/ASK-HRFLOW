@@ -109,13 +109,21 @@ async function seed() {
   ];
 
   for (const u of users) {
+    const isSuperAdmin = u[0] === 'u-admin' ? 1 : 0;
     await query(
-      `INSERT INTO users (id, tenant_id, name, email, password_hash, role, department, active, department_access)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-       ON DUPLICATE KEY UPDATE name=VALUES(name), password_hash=VALUES(password_hash), role=VALUES(role), active=VALUES(active)`,
-      [u[0], DEFAULT_TENANT, u[1], u[2], u[3], u[4], u[5], u[6], u[7]],
+      `INSERT INTO users (id, tenant_id, name, email, password_hash, role, department, active, department_access, is_super_admin)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       ON DUPLICATE KEY UPDATE name=VALUES(name), password_hash=VALUES(password_hash), role=VALUES(role),
+         active=VALUES(active), department_access=VALUES(department_access), is_super_admin=VALUES(is_super_admin)`,
+      [u[0], DEFAULT_TENANT, u[1], u[2], u[3], u[4], u[5], u[6], u[7], isSuperAdmin],
     );
   }
+  // Ensure platform owner stays Super Admin even if column was added after an older seed insert
+  await query(
+    `UPDATE users SET is_super_admin = 1
+     WHERE tenant_id = $1 AND role = 'admin' AND LOWER(email) = 'alvi@automystics.com'`,
+    [DEFAULT_TENANT],
+  );
 
   for (const d of allDepts) {
     await query(`INSERT IGNORE INTO departments (tenant_id, name) VALUES ($1,$2)`, [DEFAULT_TENANT, d]);
