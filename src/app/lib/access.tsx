@@ -74,7 +74,7 @@ export const defaultRolePermissions: Record<Role, PermissionSet> = {
 };
 
 export const roleLabels: Record<Role, { label: string; description: string }> = {
-  admin: { label: 'Admin', description: 'Full system control' },
+  admin: { label: 'Admin', description: 'Full tenant control' },
   hr: { label: 'HR', description: 'Configurable administrative access' },
   employee: { label: 'Employee', description: 'Self-service access' },
   manager: { label: 'Manager', description: 'Team attendance, leave and claim approvals' },
@@ -95,6 +95,14 @@ export interface AppUser {
   mustChangePassword?: boolean;
   isDemo?: boolean;
   mfaEnabled?: boolean;
+  /** Full application authority including other Admins; no team assignment required. */
+  isSuperAdmin?: boolean;
+}
+
+export function displayRoleLabel(user?: Pick<AppUser, 'role' | 'isSuperAdmin'> | null): string {
+  if (!user) return '';
+  if (user.isSuperAdmin && user.role === 'admin') return 'Super Admin';
+  return roleLabels[user.role]?.label ?? user.role;
 }
 export interface AuditEntry {
   id: string;
@@ -150,6 +158,7 @@ interface Ctx {
   resetUserPermissions: (userId: string) => string | null;
   setRoleTemplate: (role: Role, module: string, action: Action, on: boolean) => string | null;
   setUserRole: (userId: string, role: Role) => string | null;
+  setUserSuperAdmin: (userId: string, isSuperAdmin: boolean) => string | null;
   setUserActive: (userId: string, active: boolean) => string | null;
   setDepartmentAccess: (userId: string, dept: string, on: boolean) => string | null;
   createUser: (u: { name: string; email: string; role: Role; department: string }) => Promise<{ ok: true; temporaryPassword?: string } | { ok: false; error: string }>;
@@ -179,6 +188,15 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
       .then(({ user }) => setSessionUser(user))
       .catch(() => setSessionUser(null))
       .finally(() => setAuthReady(true));
+  }, []);
+
+  useEffect(() => {
+    const onExpired = () => {
+      setSessionUser(null);
+      setUsers([]);
+    };
+    window.addEventListener('hrflow:session-expired', onExpired);
+    return () => window.removeEventListener('hrflow:session-expired', onExpired);
   }, []);
 
   useEffect(() => {
@@ -273,7 +291,8 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
 
   const canManage = (target?: AppUser): string | null => {
     if (!user || !can('access', 'update')) return 'You do not have permission to manage access.';
-    if (target?.role === 'admin' && user.role !== 'admin') return 'Only an Admin can change Admin accounts.';
+    if (target?.isSuperAdmin && !user.isSuperAdmin) return 'Only a Super Admin can change Super Admin accounts.';
+    if (target?.role === 'admin' && user.role !== 'admin') return 'Only an Admin or Super Admin can change Admin accounts.';
     return null;
   };
   const grantable = (module: string, action: Action) => user?.role === 'admin' || can(module, action);
@@ -318,11 +337,28 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
   };
   const setUserRole: Ctx['setUserRole'] = (id, role) => {
     const t = users.find((u) => u.id === id); const err = canManage(t); if (err || !t) return err ?? 'User not found.';
-    if (role === 'admin' && user?.role !== 'admin') return 'Only an Admin can assign the Admin role.';
+    if (role === 'admin' && user?.role !== 'admin') return 'Only an Admin or Super Admin can assign the Admin role.';
     if (id === user?.id) return 'You cannot change your own role.';
     void accessApi.updateUser(id, { role }).then(({ user: nu }) => patchUser(id, () => nu)).catch(() => patchUser(id, ({ permissions, ...u }) => ({ ...u, role })));
-    log('Role assigned', `${t.name}: ${roleLabels[t.role].label} → ${roleLabels[role].label}`, id);
+    log('Role assigned', `${t.name}: ${displayRoleLabel(t)} → ${roleLabels[role].label}`, id);
     notify({ userId: id, kind: 'access', title: 'Your role changed', body: `You are now ${roleLabels[role].label}.` });
+    return null;
+  };
+  const setUserSuperAdmin = (id: string, isSuperAdmin: boolean): string | null => {
+    const t = users.find((u) => u.id === id);
+    const err = canManage(t);
+    if (err || !t) return err ?? 'User not found.';
+    if (!user?.isSuperAdmin) return 'Only a Super Admin can grant or revoke Super Admin.';
+    if (id === user?.id && !isSuperAdmin) return 'You cannot revoke your own Super Admin authority.';
+    void accessApi
+      .updateUser(id, { isSuperAdmin, role: isSuperAdmin ? 'admin' : t.role })
+      .then(({ user: nu }) => patchUser(id, () => nu))
+      .catch(() => patchUser(id, (u) => ({ ...u, isSuperAdmin, role: isSuperAdmin ? 'admin' : u.role })));
+    log(
+      isSuperAdmin ? 'Super Admin granted' : 'Super Admin revoked',
+      `${t.name}: Super Admin ${isSuperAdmin ? 'granted' : 'revoked'}`,
+      id,
+    );
     return null;
   };
   const setUserActive: Ctx['setUserActive'] = (id, active) => {
@@ -385,7 +421,7 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
 
   const value: Ctx = {
     user, role: user?.role ?? 'employee', users, roleTemplates, audit, notices: notices.filter(visible), unread, authReady,
-    login, logout, refreshUser, setSessionUser, permissionsOf, can, setUserPermission, resetUserPermissions, setRoleTemplate, setUserRole, setUserActive,
+    login, logout, refreshUser, setSessionUser, permissionsOf, can, setUserPermission, resetUserPermissions, setRoleTemplate, setUserRole, setUserSuperAdmin, setUserActive,
     setDepartmentAccess, createUser, reloadUsers, log, notify, markRead,
   };
   return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>;

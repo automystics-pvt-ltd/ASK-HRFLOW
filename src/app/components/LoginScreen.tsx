@@ -140,20 +140,25 @@ export function LoginScreen() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" aria-label="Loading" />
+      <div className="min-h-screen flex items-center justify-center bg-background" aria-busy="true">
+        <div className="w-full max-w-sm space-y-4 p-6">
+          <div className="h-8 w-40 rounded-lg bg-muted animate-pulse" />
+          <div className="h-40 rounded-2xl bg-muted/70 animate-pulse" />
+          <div className="h-10 rounded-xl bg-muted animate-pulse" />
+          <span className="sr-only">Loading</span>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-[radial-gradient(ellipse_at_top_right,_var(--accent)_0%,_transparent_50%),linear-gradient(180deg,var(--background),color-mix(in_srgb,var(--primary)_4%,var(--background)))]">
+    <div className="min-h-screen grid lg:grid-cols-2 bg-background">
       {/* Brand panel */}
       <aside
         className="relative hidden lg:flex flex-col justify-between overflow-hidden p-12 xl:p-16 text-white"
         style={{
           backgroundImage:
-            'linear-gradient(155deg, var(--sidebar-from, #061a52) 0%, var(--brand-secondary, #0a2a7a) 48%, var(--sidebar-accent, #1d6bff) 100%)',
+            'linear-gradient(155deg, var(--sidebar-from, #007AFF) 0%, var(--brand-secondary, #1C1C1E) 55%, color-mix(in srgb, var(--sidebar-from, #007AFF) 70%, black) 100%)',
         }}
       >
         <div className="pointer-events-none absolute inset-0 opacity-30" aria-hidden>
@@ -199,11 +204,11 @@ export function LoginScreen() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border/80 bg-card/95 p-6 sm:p-8 shadow-[0_20px_60px_-30px_rgba(10,42,122,0.35)] backdrop-blur-sm">
+          <div className="rounded-[20px] border border-border/70 bg-card p-6 sm:p-8 shadow-[var(--shadow-md)]">
             {view === 'login' && (
               <>
                 <div className="mb-6 space-y-1">
-                  <h2 className="text-2xl font-bold tracking-tight text-foreground">Sign in</h2>
+                  <h2 className="text-2xl font-semibold tracking-tight text-foreground">Sign in</h2>
                   <p className="text-sm text-muted-foreground">Access your secure {companyName} workspace.</p>
                 </div>
                 <form onSubmit={(ev) => void submitLogin(ev)} className="space-y-4" noValidate>
@@ -283,8 +288,8 @@ export function LoginScreen() {
                 <div className="mt-6 flex items-start gap-2 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
                   <Lock className="w-3.5 h-3.5 mt-0.5 shrink-0 text-primary" />
                   <p>
-                    Demo and temporary credentials are issued only by your system administrator. Passwords are never displayed on this page.
-                    {logoUrl ? '' : ''}
+                    Sign-in may request location for login activity tracking. You can deny access and still sign in —
+                    denial is recorded without coordinates. Passwords are never shown on this page.
                   </p>
                 </div>
               </>

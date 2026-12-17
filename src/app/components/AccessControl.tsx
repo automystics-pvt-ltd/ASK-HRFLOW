@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog';
 import { PermissionMatrix } from './PermissionMatrix';
 import { AdminAuthPanels } from './AdminAuthPanels';
-import { useAccess, roleLabels, departments, type Role, type Action } from '../lib/access';
+import { useAccess, roleLabels, displayRoleLabel, departments, type Role, type Action } from '../lib/access';
 import { UserPlus, RotateCcw, History, Info } from 'lucide-react';
 
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -79,23 +79,63 @@ export function AccessControl() {
           <Card className="rounded-xl"><CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-sm min-w-[640px]">
               <thead className="bg-muted/80 text-left sticky top-0 z-10"><tr>
-                {['User', 'Role', 'Department', 'Last login', 'Status'].map((h) => <th key={h} className="p-3 font-medium whitespace-nowrap">{h}</th>)}
+                {['User', 'Role', 'Authority', 'Department', 'Last login', 'Status'].map((h) => <th key={h} className="p-3 font-medium whitespace-nowrap">{h}</th>)}
               </tr></thead>
               <tbody>
                 {a.users.map((u) => (
-                  <tr key={u.id} className="border-t border-border">
-                    <td className="p-3"><div className="font-medium">{u.name}</div><div className="text-xs text-muted-foreground">{u.email}</div></td>
+                  <tr key={u.id} className="border-t border-border hover:bg-muted/30 transition-colors">
                     <td className="p-3">
-                      <Select value={u.role} disabled={!canUpdate || u.id === a.user?.id} onValueChange={(v) => result(a.setUserRole(u.id, v as Role), `${u.name} is now ${roleLabels[v as Role].label}`)}>
+                      <div className="font-medium">{u.name}</div>
+                      <div className="text-xs text-muted-foreground">{u.email}</div>
+                    </td>
+                    <td className="p-3">
+                      <Select
+                        value={u.role}
+                        disabled={!canUpdate || u.id === a.user?.id || (u.isSuperAdmin && !a.user?.isSuperAdmin)}
+                        onValueChange={(v) => result(a.setUserRole(u.id, v as Role), `${u.name} is now ${roleLabels[v as Role].label}`)}
+                      >
                         <SelectTrigger className="w-32 h-9" aria-label={`Role for ${u.name}`}><SelectValue /></SelectTrigger>
-                        <SelectContent>{(Object.keys(roleLabels) as Role[]).map((r) => <SelectItem key={r} value={r}>{roleLabels[r].label}</SelectItem>)}</SelectContent>
+                        <SelectContent>
+                          {(Object.keys(roleLabels) as Role[])
+                            .filter((r) => r !== 'admin' || a.user?.role === 'admin')
+                            .map((r) => (
+                              <SelectItem key={r} value={r}>{roleLabels[r].label}</SelectItem>
+                            ))}
+                        </SelectContent>
                       </Select>
+                      <div className="mt-1 text-[11px] text-muted-foreground">{displayRoleLabel(u)}</div>
+                    </td>
+                    <td className="p-3">
+                      {a.user?.isSuperAdmin && u.role === 'admin' ? (
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={Boolean(u.isSuperAdmin)}
+                            disabled={u.id === a.user?.id}
+                            aria-label={`Super Admin ${u.name}`}
+                            onCheckedChange={(v) =>
+                              result(a.setUserSuperAdmin(u.id, v), `${u.name}: Super Admin ${v ? 'granted' : 'revoked'}`)
+                            }
+                          />
+                          <Badge variant={u.isSuperAdmin ? 'default' : 'outline'}>
+                            {u.isSuperAdmin ? 'Super Admin' : 'Admin'}
+                          </Badge>
+                        </div>
+                      ) : u.isSuperAdmin ? (
+                        <Badge>Super Admin</Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="p-3">{u.department}</td>
                     <td className="p-3 text-muted-foreground whitespace-nowrap">{fmt(u.lastLogin)}</td>
                     <td className="p-3">
                       <div className="flex items-center gap-2">
-                        <Switch checked={u.active} disabled={!canUpdate || u.id === a.user?.id} aria-label={`Active ${u.name}`} onCheckedChange={(v) => setConfirm({ id: u.id, active: v })} />
+                        <Switch
+                          checked={u.active}
+                          disabled={!canUpdate || u.id === a.user?.id || (u.isSuperAdmin && !a.user?.isSuperAdmin)}
+                          aria-label={`Active ${u.name}`}
+                          onCheckedChange={(v) => setConfirm({ id: u.id, active: v })}
+                        />
                         <Badge variant={u.active ? 'default' : 'secondary'}>{u.active ? 'Active' : 'Inactive'}</Badge>
                       </div>
                     </td>

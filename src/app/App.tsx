@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { CurrencyProvider } from './lib/currency';
 import { AccessProvider, useAccess } from './lib/access';
-import { BrandProvider } from './lib/branding';
+import { BrandProvider, useBranding } from './lib/branding';
 import { LoginScreen } from './components/LoginScreen';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { AccessRestricted } from './components/AccessRestricted';
@@ -22,16 +22,49 @@ import {
   SettingsPage,
 } from './feature-pages';
 
-const validTabs = ['dashboard', 'employees', 'attendance', 'payroll', 'recruitment', 'performance', 'engagement', 'notifications', 'access', 'audit', 'login-activity', 'settings'];
+const THEME_PREF_KEY = 'hrflow.themePref';
+const validTabs = [
+  'dashboard',
+  'employees',
+  'attendance',
+  'payroll',
+  'recruitment',
+  'performance',
+  'engagement',
+  'notifications',
+  'access',
+  'audit',
+  'login-activity',
+  'settings',
+];
+
 const tabFromHash = () => {
   const h = window.location.hash.replace('#/', '').replace('#', '');
   if (h === 'ai-assistant') return 'dashboard';
   return validTabs.includes(h) ? h : 'dashboard';
 };
 
+function resolveDark(mode: 'system' | 'light' | 'dark', userOverride: boolean | null): boolean {
+  if (userOverride != null) return userOverride;
+  if (mode === 'dark') return true;
+  if (mode === 'light') return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 function Workspace() {
   const { user, can, role } = useAccess();
+  const { theme } = useBranding();
   const [activeTab, setTab] = useState(tabFromHash);
+  const [userDarkOverride, setUserDarkOverride] = useState<boolean | null>(() => {
+    try {
+      const v = localStorage.getItem(THEME_PREF_KEY);
+      if (v === 'dark') return true;
+      if (v === 'light') return false;
+    } catch {
+      /* ignore */
+    }
+    return null;
+  });
   const [isDarkMode, setIsDarkMode] = useState(false);
 
   useEffect(() => {
@@ -39,28 +72,63 @@ function Workspace() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const setActiveTab = (t: string) => { window.location.hash = `#/${t}`; setTab(t); };
+  const setActiveTab = (t: string) => {
+    window.location.hash = `#/${t}`;
+    setTab(t);
+  };
+
+  const applyTheme = useCallback(() => {
+    const mode = (theme.mode as 'system' | 'light' | 'dark') || 'system';
+    const dark = resolveDark(mode, userDarkOverride);
+    setIsDarkMode(dark);
+    document.documentElement.classList.toggle('dark', dark);
+  }, [theme.mode, userDarkOverride]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDarkMode);
-  }, [isDarkMode]);
+    applyTheme();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyTheme();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [applyTheme]);
+
+  const toggleDarkMode = () => {
+    const next = !isDarkMode;
+    setUserDarkOverride(next);
+    try {
+      localStorage.setItem(THEME_PREF_KEY, next ? 'dark' : 'light');
+    } catch {
+      /* ignore */
+    }
+  };
 
   if (!user) return <LoginScreen />;
 
   const renderContent = () => {
     if (!can(activeTab, 'read')) return <AccessRestricted module={activeTab} onBack={() => setActiveTab('dashboard')} />;
     switch (activeTab) {
-      case 'employees': return <EmployeeManagement />;
-      case 'attendance': return <AttendanceLeave />;
-      case 'payroll': return <PayrollManagement />;
-      case 'recruitment': return <RecruitmentManagement />;
-      case 'performance': return <PerformanceManagement />;
-      case 'engagement': return <EmployeeEngagement />;
-      case 'notifications': return <NotificationsPage />;
-      case 'access': return <AccessControl />;
-      case 'audit': return <AuditLogs />;
-      case 'login-activity': return <LoginActivityPage />;
-      case 'settings': return <SettingsPage onNavigate={setActiveTab} />;
+      case 'employees':
+        return <EmployeeManagement />;
+      case 'attendance':
+        return <AttendanceLeave />;
+      case 'payroll':
+        return <PayrollManagement />;
+      case 'recruitment':
+        return <RecruitmentManagement />;
+      case 'performance':
+        return <PerformanceManagement />;
+      case 'engagement':
+        return <EmployeeEngagement />;
+      case 'notifications':
+        return <NotificationsPage />;
+      case 'access':
+        return <AccessControl />;
+      case 'audit':
+        return <AuditLogs />;
+      case 'login-activity':
+        return <LoginActivityPage />;
+      case 'settings':
+        return <SettingsPage onNavigate={setActiveTab} />;
       default:
         return role === 'admin' ? (
           <DashboardOverview go={setActiveTab} />
@@ -75,7 +143,12 @@ function Workspace() {
   };
 
   return (
-    <DashboardLayout activeTab={activeTab} setActiveTab={setActiveTab} isDarkMode={isDarkMode} toggleDarkMode={() => setIsDarkMode(!isDarkMode)}>
+    <DashboardLayout
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+      isDarkMode={isDarkMode}
+      toggleDarkMode={toggleDarkMode}
+    >
       <ForcePasswordChange />
       {renderContent()}
     </DashboardLayout>

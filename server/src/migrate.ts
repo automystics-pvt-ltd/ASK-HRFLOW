@@ -108,6 +108,15 @@ async function ensureEmployeeProfileColumns() {
   console.log('  ~ employee self-profile columns ensured');
 }
 
+async function ensureSuperAdminColumn() {
+  await ensureColumn('users', 'is_super_admin', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await pool.query(
+    `UPDATE users SET is_super_admin = 1
+     WHERE tenant_id = 't-default' AND role = 'admin' AND LOWER(email) = 'alvi@automystics.com'`,
+  );
+  console.log('  ~ super admin column ensured');
+}
+
 async function ensureLoginActivityTable() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS login_activity (
@@ -190,6 +199,7 @@ async function main() {
         if (id === '009_prod_ready_audit_currency') await ensureProdReadyColumns();
         if (id === '010_employee_self_profile') await ensureEmployeeProfileColumns();
         if (id === '011_login_activity') await ensureLoginActivityTable();
+        if (id === '012_super_admin') await ensureSuperAdminColumn();
         continue;
       }
       const sql = fs.readFileSync(path.join(migDir, file), 'utf8');
@@ -204,6 +214,7 @@ async function main() {
       if (id === '009_prod_ready_audit_currency') await ensureProdReadyColumns();
       if (id === '010_employee_self_profile') await ensureEmployeeProfileColumns();
       if (id === '011_login_activity') await ensureLoginActivityTable();
+      if (id === '012_super_admin') await ensureSuperAdminColumn();
       await pool.query('INSERT INTO schema_migrations (id) VALUES (?)', [id]);
       console.log(`Applied migration ${id}`);
     }
@@ -226,6 +237,11 @@ async function main() {
     await ensureLoginActivityTable();
   } catch (e) {
     console.warn('Login activity table ensure skipped:', e instanceof Error ? e.message : e);
+  }
+  try {
+    await ensureSuperAdminColumn();
+  } catch (e) {
+    console.warn('Super admin ensure skipped:', e instanceof Error ? e.message : e);
   }
   try {
     await ensureManagerRoleEnums();

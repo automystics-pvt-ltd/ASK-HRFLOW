@@ -266,7 +266,7 @@ export function DashboardOverview({ go }: { go: (tab: string) => void }) {
         ].map((m) => (
           <Card
             key={m.title}
-            className="border border-border shadow-[0_8px_24px_-12px_rgba(11,87,240,0.25)] bg-gradient-to-br from-card via-card to-primary/10 rounded-xl"
+            className="border border-border shadow-[var(--shadow-sm)] rounded-2xl"
           >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">{m.title}</CardTitle>
@@ -337,7 +337,7 @@ export function DashboardOverview({ go }: { go: (tab: string) => void }) {
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6">
-        <Card className="xl:col-span-2 border border-border shadow-[0_8px_24px_-12px_rgba(11,87,240,0.25)] bg-gradient-to-br from-card via-card to-primary/10 rounded-xl">
+        <Card className="xl:col-span-2 border border-border shadow-[var(--shadow-sm)] rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <MessageSquare className="w-5 h-5" />
@@ -367,7 +367,7 @@ export function DashboardOverview({ go }: { go: (tab: string) => void }) {
           </CardContent>
         </Card>
 
-        <Card className="border border-border shadow-[0_8px_24px_-12px_rgba(11,87,240,0.25)] bg-gradient-to-br from-card via-card to-primary/10 rounded-xl">
+        <Card className="border border-border shadow-[var(--shadow-sm)] rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Award className="w-5 h-5" />
@@ -414,7 +414,7 @@ export function DashboardOverview({ go }: { go: (tab: string) => void }) {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="border border-border shadow-[0_8px_24px_-12px_rgba(11,87,240,0.25)] bg-gradient-to-br from-card via-card to-primary/10 rounded-xl">
+        <Card className="border border-border shadow-[var(--shadow-sm)] rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -470,7 +470,7 @@ export function DashboardOverview({ go }: { go: (tab: string) => void }) {
           </CardContent>
         </Card>
 
-        <Card className="border border-border shadow-[0_8px_24px_-12px_rgba(11,87,240,0.25)] bg-gradient-to-br from-card via-card to-primary/10 rounded-xl">
+        <Card className="border border-border shadow-[var(--shadow-sm)] rounded-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CalendarDays className="w-5 h-5" />
@@ -512,7 +512,7 @@ export function DashboardOverview({ go }: { go: (tab: string) => void }) {
         </Card>
       </div>
 
-      <Card className="border border-border shadow-[0_8px_24px_-12px_rgba(11,87,240,0.25)] bg-gradient-to-br from-card via-card to-primary/10 rounded-xl">
+      <Card className="border border-border shadow-[var(--shadow-sm)] rounded-2xl">
         <CardHeader>
           <CardTitle>Quick Actions</CardTitle>
         </CardHeader>
