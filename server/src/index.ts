@@ -40,6 +40,11 @@ import {
 
 dotenv.config();
 
+if (process.env.NODE_ENV === 'production' && !String(process.env.JWT_SECRET || '').trim()) {
+  console.error('Fatal: JWT_SECRET must be set in production');
+  process.exit(1);
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 3001);

@@ -102,7 +102,7 @@ router.post('/generate', requireAuth, requirePermission('employees', 'read'), as
 
 router.get('/generated', requireAuth, async (req, res) => {
   // Employees may view their own cards; admin/hr see all; managers see self + reports
-  const role = req.user!.role;
+  const role = req.appUser?.role || req.user!.role;
   const canAll = role === 'admin' || role === 'hr';
   let rows;
   if (canAll) {
@@ -156,10 +156,11 @@ router.get('/generated/:id', requireAuth, async (req, res) => {
   );
   if (!row) return res.status(404).json({ error: 'Not found' });
 
-  const canAll = req.user!.role === 'admin' || req.user!.role === 'hr';
+  const role = req.appUser?.role || req.user!.role;
+  const canAll = role === 'admin' || role === 'hr';
   const isSelf = row.employee_user_id === req.user!.sub || row.generated_by === req.user!.sub;
   const isMgr =
-    req.user!.role === 'manager' && row.employee_user_id
+    role === 'manager' && row.employee_user_id
       ? await isManagerOf(req.user!.sub, String(row.employee_user_id))
       : false;
   if (!canAll && !isSelf && !isMgr) return res.status(403).json({ error: 'Forbidden' });

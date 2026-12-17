@@ -47,6 +47,26 @@ async function ensureColumn(table: string, column: string, definition: string) {
   console.log(`  + ${table}.${column}`);
 }
 
+async function indexExists(table: string, indexName: string): Promise<boolean> {
+  const rows = await query<{ ok: number }>(
+    `SELECT 1 AS ok FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = $1 AND INDEX_NAME = $2
+     LIMIT 1`,
+    [table, indexName],
+  );
+  return rows.length > 0;
+}
+
+async function ensureIndex(table: string, indexName: string, createSql: string) {
+  if (await indexExists(table, indexName)) return;
+  try {
+    await pool.query(createSql);
+    console.log(`  + index ${table}.${indexName}`);
+  } catch (e) {
+    console.warn(`  ~ index ${table}.${indexName} skipped:`, e instanceof Error ? e.message : e);
+  }
+}
+
 async function ensureBrandingDocsColumns() {
   await ensureColumn('leave_types', 'carry_forward', 'TINYINT(1) NOT NULL DEFAULT 0');
   await ensureColumn('leave_types', 'allow_half_day', 'TINYINT(1) NOT NULL DEFAULT 1');
@@ -63,6 +83,21 @@ async function ensureAdvancedColumns() {
   await ensureColumn('leave_requests', 'half_day', 'TINYINT(1) NOT NULL DEFAULT 0');
   await ensureColumn('leave_requests', 'auto_approved', 'TINYINT(1) NOT NULL DEFAULT 0');
   await ensureColumn('approval_actions', 'comment', 'TEXT NULL');
+  await ensureIndex(
+    'employees',
+    'idx_employees_manager_user',
+    'CREATE INDEX idx_employees_manager_user ON employees (tenant_id, manager_user_id)',
+  );
+  await ensureIndex(
+    'timesheets',
+    'idx_timesheets_tenant_status',
+    'CREATE INDEX idx_timesheets_tenant_status ON timesheets (tenant_id, status)',
+  );
+  await ensureIndex(
+    'generated_documents',
+    'idx_generated_docs_tenant_emp',
+    'CREATE INDEX idx_generated_docs_tenant_emp ON generated_documents (tenant_id, employee_id)',
+  );
 }
 
 async function ensureManagerRoleEnums() {

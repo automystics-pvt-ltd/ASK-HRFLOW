@@ -7,7 +7,7 @@ import fs from 'fs';
 import { DEFAULT_TENANT, insert, query, queryOne } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePermission } from '../middleware/rbac.js';
-import { calculateEmployeePayroll } from '../lib/payroll-calc.js';
+import { calculateEmployeePayroll, payslipHtml } from '../lib/payroll-calc.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
@@ -17,7 +17,8 @@ const upload = multer({ dest: uploadsDir });
 
 export const payrollRouter = Router();
 payrollRouter.get('/runs', requireAuth, requirePermission('payroll', 'read'), async (req, res) => {
-  const canAll = req.user!.role === 'admin' || req.user!.role === 'hr';
+  const role = req.appUser?.role || req.user!.role;
+  const canAll = role === 'admin' || role === 'hr';
   // Company-wide payroll run totals are confidential — employees/managers only see runs
   // that produced their own payslip (period labels without aggregate totals).
   if (!canAll) {
@@ -44,9 +45,10 @@ payrollRouter.get('/payslips', requireAuth, requirePermission('payroll', 'read')
     DEFAULT_TENANT,
     req.user!.sub,
   ]);
-  const canAll = req.user!.role === 'admin' || req.user!.role === 'hr';
+  const role = req.appUser?.role || req.user!.role;
+  const canAll = role === 'admin' || role === 'hr';
   // Managers must not see other employees' salary/payslip data
-  if (req.user!.role === 'manager' || !canAll) {
+  if (role === 'manager' || !canAll) {
     const rows = emp
       ? await query('SELECT * FROM payslips WHERE tenant_id = $1 AND employee_id = $2 ORDER BY issued_at DESC', [
           DEFAULT_TENANT,
@@ -65,7 +67,8 @@ payrollRouter.get('/payslips', requireAuth, requirePermission('payroll', 'read')
 });
 
 payrollRouter.get('/salary-structure/:employeeId', requireAuth, requirePermission('payroll', 'read'), async (req, res) => {
-  const canAll = req.user!.role === 'admin' || req.user!.role === 'hr';
+  const role = req.appUser?.role || req.user!.role;
+  const canAll = role === 'admin' || role === 'hr';
   if (!canAll) {
     const self = await queryOne<{ id: number }>('SELECT id FROM employees WHERE tenant_id = $1 AND user_id = $2', [
       DEFAULT_TENANT,
@@ -142,8 +145,9 @@ payrollRouter.get('/statutory-rates', requireAuth, requirePermission('payroll', 
 payrollRouter.post('/runs', requireAuth, requirePermission('payroll', 'update'), async (req, res) => {
   const { periodLabel, periodStart, periodEnd } = req.body || {};
   if (!periodLabel || !periodStart || !periodEnd) return res.status(400).json({ error: 'Missing period fields' });
+  // On Leave staff remain on payroll; exclude terminated/inactive only
   const emps = await query<{ id: number; salary: string | number; user_id: string | null }>(
-    `SELECT id, salary, user_id FROM employees WHERE tenant_id = $1 AND status = 'Active'`,
+    `SELECT id, salary, user_id FROM employees WHERE tenant_id = $1 AND status IN ('Active','On Leave')`,
     [DEFAULT_TENANT],
   );
 
@@ -189,7 +193,8 @@ payrollRouter.get('/payslips/:id/html', requireAuth, requirePermission('payroll'
   );
   if (!slip) return res.status(404).json({ error: 'Not found' });
 
-  const canAll = req.user!.role === 'admin' || req.user!.role === 'hr';
+  const role = req.appUser?.role || req.user!.role;
+  const canAll = role === 'admin' || role === 'hr';
   if (!canAll) {
     const self = await queryOne<{ id: number }>('SELECT id FROM employees WHERE tenant_id = $1 AND user_id = $2', [
       DEFAULT_TENANT,
@@ -396,7 +401,12 @@ performanceRouter.get('/goals', requireAuth, requirePermission('performance', 'r
 });
 
 export const documentsRouter = Router();
-documentsRouter.get('/', requireAuth, requirePermission('employees', 'read'), async (_req, res) => {
+documentsRouter.get('/', requireAuth, async (req, res) => {
+  const role = req.appUser?.role || req.user!.role;
+  // Company document catalog is Admin/HR only (managers previously listed via employees:read)
+  if (role !== 'admin' && role !== 'hr') {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
   const rows = await query('SELECT id, title, category, mime_type, created_at FROM documents WHERE tenant_id = $1', [
     DEFAULT_TENANT,
   ]);
