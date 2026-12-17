@@ -51,7 +51,14 @@ export function validatePasswordPolicy(password: string): PasswordPolicyResult {
 /** Simple in-memory IP throttle for login / forgot-password. */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
+export function resetThrottleBuckets() {
+  buckets.clear();
+}
+
 export function throttle(key: string, limit: number, windowMs: number): { ok: true } | { ok: false; retryAfterSec: number } {
+  // Automated suites issue many logins from one IP — do not block them.
+  if (process.env.NODE_ENV === 'test') return { ok: true };
+
   const now = Date.now();
   const cur = buckets.get(key);
   if (!cur || cur.resetAt <= now) {

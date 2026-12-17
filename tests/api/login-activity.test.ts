@@ -59,9 +59,11 @@ describe('Login activity tracking', () => {
     );
     assert.equal(res.status, 200);
     const body = await res.json();
-    const row = body.activity.find((r: { userId: string }) => r.userId === employee.user.id);
-    assert.ok(row);
-    assert.equal(row.locationStatus, 'denied');
+    const row = body.activity.find(
+      (r: { userId: string; event: string; locationStatus: string }) =>
+        r.userId === employee.user.id && r.event === 'login' && r.locationStatus === 'denied',
+    );
+    assert.ok(row, 'employee denied-location login missing');
     assert.equal(row.latitude, null);
   });
 

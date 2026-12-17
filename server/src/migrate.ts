@@ -283,6 +283,13 @@ async function main() {
   } catch (e) {
     console.warn('Manager ENUM ensure skipped:', e instanceof Error ? e.message : e);
   }
+  try {
+    const { backfillEmployeeUserLinks } = await import('./lib/link-employee-user.js');
+    const linked = await backfillEmployeeUserLinks();
+    if (linked > 0) console.log(`  ~ linked ${linked} employee↔user rows by email`);
+  } catch (e) {
+    console.warn('Employee user-link backfill skipped:', e instanceof Error ? e.message : e);
+  }
   if (done.has('007_location_master') || true) {
     try {
       const table = await query<{ ok: number }>(
