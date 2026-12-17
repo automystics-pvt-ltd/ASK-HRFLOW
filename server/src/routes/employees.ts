@@ -173,13 +173,7 @@ function unlinkAvatarFile(avatar: string | null | undefined) {
   }
 }
 
-router.get('/', requireAuth, attachUser, requirePermission('employees', 'read'), async (req, res) => {
-  try {
-    const { backfillEmployeeUserLinks } = await import('../lib/link-employee-user.js');
-    await backfillEmployeeUserLinks();
-  } catch {
-    /* non-fatal */
-  }
+router.get('/', requireAuth, requirePermission('employees', 'read'), async (req, res) => {
   const u = await ensureAppUser(req);
   const q = String(req.query.q || '').trim();
   const department = String(req.query.department || '').trim();
@@ -212,18 +206,19 @@ router.get('/', requireAuth, attachUser, requirePermission('employees', 'read'),
   }
 
   const where = filters.join(' AND ');
-  const rows = await query(
-    `SELECT e.*, u.role AS user_role
-     FROM employees e
-     LEFT JOIN users u ON u.id = e.user_id
-     WHERE ${where}
-     ORDER BY e.name LIMIT $${idx} OFFSET $${idx + 1}`,
-    [...params, limit, offset],
-  );
-  const [countRow] = await query<{ count: number | string }>(
-    `SELECT COUNT(*) AS count FROM employees e WHERE ${where}`,
-    params,
-  );
+  const listParams = [...params, limit, offset];
+  const [rows, countRows] = await Promise.all([
+    query(
+      `SELECT e.*, u.role AS user_role
+       FROM employees e
+       LEFT JOIN users u ON u.id = e.user_id
+       WHERE ${where}
+       ORDER BY e.name LIMIT $${idx} OFFSET $${idx + 1}`,
+      listParams,
+    ),
+    query<{ count: number | string }>(`SELECT COUNT(*) AS count FROM employees e WHERE ${where}`, params),
+  ]);
+  const countRow = countRows[0];
 
   // Salary: Admin, or anyone explicitly granted employees:update (typically HR). Managers default to read-only → hidden.
   const canSeeAllSalary =
@@ -407,14 +402,8 @@ router.get('/:id/avatar-file', requireAuth, attachUser, async (req, res) => {
 });
 
 /** Organizational hierarchy for Admin/HR (and managers for their subtree). Must be before /:id. */
-router.get('/hierarchy', requireAuth, attachUser, requirePermission('employees', 'read'), async (req, res) => {
+router.get('/hierarchy', requireAuth, requirePermission('employees', 'read'), async (req, res) => {
   const role = req.user!.role;
-  try {
-    const { backfillEmployeeUserLinks } = await import('../lib/link-employee-user.js');
-    await backfillEmployeeUserLinks();
-  } catch {
-    /* non-fatal */
-  }
   const rows = await query(
     `SELECT e.id, e.user_id, e.name, e.email, e.department, e.position, e.designation, e.manager_user_id, e.manager, e.status,
             u.role AS user_role, m.name AS manager_name

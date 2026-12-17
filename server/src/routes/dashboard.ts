@@ -21,14 +21,6 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
   }
   const empWhere = empFilters.join(' AND ');
 
-  const [emp] = await query<{ total: number | string; active: number | string; on_leave: number | string }>(
-    `SELECT COUNT(*) AS total,
-            SUM(CASE WHEN status = 'Active' THEN 1 ELSE 0 END) AS active,
-            SUM(CASE WHEN status = 'On Leave' THEN 1 ELSE 0 END) AS on_leave
-     FROM employees WHERE ${empWhere}`,
-    empParams,
-  );
-
   let leaveSql = `SELECT COUNT(*) AS pending FROM leave_requests WHERE tenant_id = $1 AND status = 'Pending'`;
   const leaveParams: unknown[] = [DEFAULT_TENANT];
   if (role === 'employee') {
@@ -40,7 +32,6 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
       WHERE lr.tenant_id = $1 AND lr.status = 'Pending' AND e.manager_user_id = $2`;
     leaveParams.push(userId);
   }
-  const [leave] = await query<{ pending: number | string }>(leaveSql, leaveParams);
 
   let tsSql = `SELECT COUNT(*) AS pending FROM timesheets WHERE tenant_id = $1 AND status = 'submitted'`;
   const tsParams: unknown[] = [DEFAULT_TENANT];
@@ -53,30 +44,9 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
       WHERE t.tenant_id = $1 AND t.status = 'submitted' AND e.manager_user_id = $2`;
     tsParams.push(userId);
   }
-  const [ts] = await query<{ pending: number | string }>(tsSql, tsParams);
-
-  // Payroll aggregates are confidential — Admin/HR see team/company totals; employees see own; managers never.
-  // Include Active + On Leave (still on payroll); exclude terminated/inactive/resigned.
-  const salaryBasis = await getSalaryBasis();
-  let monthlyPayroll: number | null = null;
-  if (role === 'admin' || role === 'hr' || role === 'employee') {
-    const payrollStatusSql = `${empWhere} AND status IN ('Active','On Leave')`;
-    const salaryRows = await query<{ salary: number | string }>(
-      `SELECT salary FROM employees WHERE ${payrollStatusSql}`,
-      empParams,
-    );
-    monthlyPayroll = Math.round(
-      salaryRows.reduce((sum, r) => sum + toMonthlySalary(Number(r.salary ?? 0), salaryBasis), 0),
-    );
-  }
 
   const hireFilters = [...empFilters, 'join_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)'];
-  const [newHires] = await query<{ c: number | string }>(
-    `SELECT COUNT(*) AS c FROM employees WHERE ${hireFilters.join(' AND ')}`,
-    empParams,
-  );
 
-  // Scope attendance KPIs for managers to their reports
   let presentSql = `SELECT COUNT(*) AS c FROM attendance_days ad
     WHERE ad.tenant_id = $1 AND ad.work_date = CURDATE() AND ad.status IN ('Present','In Progress')`;
   const presentParams: unknown[] = [DEFAULT_TENANT];
@@ -105,9 +75,6 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
     attParams.push(userId);
   }
 
-  const [presentToday] = await query<{ c: number | string }>(presentSql, presentParams);
-  const [attScoped] = await query<{ rate: number | string }>(attSql, attParams);
-
   let claimsSql = `SELECT COUNT(*) AS c FROM expense_claims WHERE tenant_id = $1 AND status IN ('pending','submitted')`;
   const claimsParams: unknown[] = [DEFAULT_TENANT];
   if (role === 'manager') {
@@ -119,7 +86,6 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
     claimsSql += ` AND user_id = $2`;
     claimsParams.push(userId);
   }
-  const [pendingClaims] = await query<{ c: number | string }>(claimsSql, claimsParams).catch(() => [{ c: 0 }]);
 
   let approvalsSql = `SELECT COUNT(*) AS c FROM approval_requests WHERE tenant_id = $1 AND status = 'pending'`;
   const approvalsParams: unknown[] = [DEFAULT_TENANT];
@@ -136,11 +102,56 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
     approvalsSql += ` AND requester_id = $2`;
     approvalsParams.push(userId);
   }
-  const [pendingApprovals] = await query<{ c: number | string }>(approvalsSql, approvalsParams).catch(() => [
-    { c: 0 },
+
+  const payrollStatusSql = `${empWhere} AND status IN ('Active','On Leave')`;
+  const includePayroll = role === 'admin' || role === 'hr' || role === 'employee';
+
+  const [
+    empRows,
+    leaveRows,
+    tsRows,
+    salaryBasis,
+    payrollRows,
+    newHireRows,
+    presentRows,
+    attRows,
+    claimsRows,
+    approvalsRows,
+    currency,
+  ] = await Promise.all([
+    query<{ total: number | string; active: number | string; on_leave: number | string }>(
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN status = 'Active' THEN 1 ELSE 0 END) AS active,
+              SUM(CASE WHEN status = 'On Leave' THEN 1 ELSE 0 END) AS on_leave
+       FROM employees WHERE ${empWhere}`,
+      empParams,
+    ),
+    query<{ pending: number | string }>(leaveSql, leaveParams),
+    query<{ pending: number | string }>(tsSql, tsParams),
+    getSalaryBasis(),
+    includePayroll
+      ? query<{ total: number | string }>(
+          `SELECT COALESCE(SUM(salary),0) AS total FROM employees WHERE ${payrollStatusSql}`,
+          empParams,
+        )
+      : Promise.resolve([{ total: 0 }]),
+    query<{ c: number | string }>(
+      `SELECT COUNT(*) AS c FROM employees WHERE ${hireFilters.join(' AND ')}`,
+      empParams,
+    ),
+    query<{ c: number | string }>(presentSql, presentParams),
+    query<{ rate: number | string }>(attSql, attParams),
+    query<{ c: number | string }>(claimsSql, claimsParams).catch(() => [{ c: 0 }]),
+    query<{ c: number | string }>(approvalsSql, approvalsParams).catch(() => [{ c: 0 }]),
+    getReportingCurrency(),
   ]);
 
-  const currency = await getReportingCurrency();
+  const emp = empRows[0];
+  const leave = leaveRows[0];
+  const ts = tsRows[0];
+  const monthlyPayroll = includePayroll
+    ? Math.round(toMonthlySalary(Number(payrollRows[0]?.total ?? 0), salaryBasis))
+    : null;
 
   res.json({
     stats: {
@@ -149,12 +160,12 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
       onLeave: Number(emp?.on_leave ?? 0),
       pendingLeave: Number(leave?.pending ?? 0),
       pendingTimesheets: Number(ts?.pending ?? 0),
-      attendanceRate: Number(attScoped?.rate ?? 0),
+      attendanceRate: Number(attRows[0]?.rate ?? 0),
       monthlyPayroll,
-      newHires: Number(newHires?.c ?? 0),
-      presentToday: Number(presentToday?.c ?? 0),
-      pendingClaims: Number(pendingClaims?.c ?? 0),
-      pendingApprovals: Number(pendingApprovals?.c ?? 0),
+      newHires: Number(newHireRows[0]?.c ?? 0),
+      presentToday: Number(presentRows[0]?.c ?? 0),
+      pendingClaims: Number(claimsRows[0]?.c ?? 0),
+      pendingApprovals: Number(approvalsRows[0]?.c ?? 0),
       reportingCurrency: currency,
     },
   });
@@ -194,8 +205,7 @@ router.get('/employee-activity', requireAuth, requirePermission('dashboard', 're
     ),
   );
 
-  const currency = await getReportingCurrency();
-  const basis = await getSalaryBasis();
+  const [currency, basis] = await Promise.all([getReportingCurrency(), getSalaryBasis()]);
   res.json({
     currency,
     salaryBasis: basis,

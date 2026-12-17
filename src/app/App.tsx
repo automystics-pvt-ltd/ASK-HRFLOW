@@ -1,26 +1,64 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback } from 'react';
 import { CurrencyProvider } from './lib/currency';
 import { AccessProvider, useAccess } from './lib/access';
 import { BrandProvider, useBranding } from './lib/branding';
 import { LoginScreen } from './components/LoginScreen';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { AccessRestricted } from './components/AccessRestricted';
-import { AccessControl } from './components/AccessControl';
-import { AuditLogs, NotificationsPage } from './components/AuditNotifications';
-import { LoginActivityPage } from './components/LoginActivity';
-import { EmployeeDashboard, HRDashboard, ManagerDashboard } from './components/RoleDashboards';
 import { Toaster } from './components/ui/sonner';
 import { DashboardLayout } from './components/DashboardLayout';
-import { DashboardOverview } from './components/DashboardOverview';
-import { EmployeeManagement } from './components/EmployeeManagement';
-import { AttendanceLeave } from './components/AttendanceLeave';
-import {
-  PayrollManagement,
-  RecruitmentManagement,
-  PerformanceManagement,
-  EmployeeEngagement,
-  SettingsPage,
-} from './feature-pages';
+
+const AccessControl = lazy(() =>
+  import('./components/AccessControl').then((m) => ({ default: m.AccessControl })),
+);
+const AuditLogs = lazy(() =>
+  import('./components/AuditNotifications').then((m) => ({ default: m.AuditLogs })),
+);
+const NotificationsPage = lazy(() =>
+  import('./components/AuditNotifications').then((m) => ({ default: m.NotificationsPage })),
+);
+const LoginActivityPage = lazy(() =>
+  import('./components/LoginActivity').then((m) => ({ default: m.LoginActivityPage })),
+);
+const EmployeeDashboard = lazy(() =>
+  import('./components/RoleDashboards').then((m) => ({ default: m.EmployeeDashboard })),
+);
+const HRDashboard = lazy(() =>
+  import('./components/RoleDashboards').then((m) => ({ default: m.HRDashboard })),
+);
+const ManagerDashboard = lazy(() =>
+  import('./components/RoleDashboards').then((m) => ({ default: m.ManagerDashboard })),
+);
+const DashboardOverview = lazy(() =>
+  import('./components/DashboardOverview').then((m) => ({ default: m.DashboardOverview })),
+);
+const EmployeeManagement = lazy(() =>
+  import('./components/EmployeeManagement').then((m) => ({ default: m.EmployeeManagement })),
+);
+const AttendanceLeave = lazy(() =>
+  import('./components/AttendanceLeave').then((m) => ({ default: m.AttendanceLeave })),
+);
+const PayrollManagement = lazy(() =>
+  import('./feature-pages').then((m) => ({ default: m.PayrollManagement })),
+);
+const RecruitmentManagement = lazy(() =>
+  import('./feature-pages').then((m) => ({ default: m.RecruitmentManagement })),
+);
+const PerformanceManagement = lazy(() =>
+  import('./feature-pages').then((m) => ({ default: m.PerformanceManagement })),
+);
+const EmployeeEngagement = lazy(() =>
+  import('./feature-pages').then((m) => ({ default: m.EmployeeEngagement })),
+);
+const SettingsPage = lazy(() => import('./feature-pages').then((m) => ({ default: m.SettingsPage })));
+
+function TabFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground" role="status">
+      Loading…
+    </div>
+  );
+}
 
 const THEME_PREF_KEY = 'hrflow.themePref';
 const validTabs = [
@@ -150,7 +188,7 @@ function Workspace() {
       toggleDarkMode={toggleDarkMode}
     >
       <ForcePasswordChange />
-      {renderContent()}
+      <Suspense fallback={<TabFallback />}>{renderContent()}</Suspense>
     </DashboardLayout>
   );
 }
