@@ -4,7 +4,7 @@ import { DEFAULT_TENANT, query, queryOne } from '../db.js';
 import { attachUser, requireAuth } from '../middleware/auth.js';
 import { ensureAppUser, requirePermission } from '../middleware/rbac.js';
 import { defaultRolePermissions, type Action, type PermissionSet, type Role } from '../lib/permissions.js';
-import { getFullUser, toAppUser } from '../lib/users.js';
+import { getFullUser, isSuperAdminUser, toAppUser } from '../lib/users.js';
 import { writeAudit } from '../lib/audit.js';
 import { generateTempPassword, hashPassword } from '../lib/password.js';
 
@@ -13,7 +13,7 @@ const departments = ['Executive', 'Engineering', 'Product', 'Design', 'Sales', '
 
 router.get('/users', requireAuth, requirePermission('access', 'read'), async (_req, res) => {
   const rows = await query(
-    'SELECT id, name, email, role, department, active, department_access, last_login FROM users WHERE tenant_id = $1 ORDER BY name',
+    'SELECT id, name, email, role, department, active, department_access, last_login, is_super_admin FROM users WHERE tenant_id = $1 ORDER BY name',
     [DEFAULT_TENANT],
   );
   const users = await Promise.all(
@@ -42,10 +42,10 @@ router.get('/permissions', requireAuth, async (_req, res) => {
 
 router.put('/permissions/:role', requireAuth, attachUser, requirePermission('access', 'update'), async (req, res) => {
   const me = await ensureAppUser(req);
-  if (me?.role !== 'admin') return res.status(403).json({ error: 'Only admin can edit role templates' });
+  if (me?.role !== 'admin') return res.status(403).json({ error: 'Only Admin / Super Admin can edit role templates' });
   const role = req.params.role as Role;
   if (!['admin', 'hr', 'employee', 'manager'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
-  if (role === 'admin') return res.status(400).json({ error: 'Admin permissions are fixed' });
+  if (role === 'admin') return res.status(400).json({ error: 'Admin / Super Admin permissions are fixed' });
 
   const permissions = (req.body?.permissions ?? req.body) as PermissionSet;
   if (!permissions || typeof permissions !== 'object') return res.status(400).json({ error: 'Missing permissions' });
@@ -65,17 +65,44 @@ router.put('/permissions/:role', requireAuth, attachUser, requirePermission('acc
 });
 
 router.patch('/users/:id', requireAuth, attachUser, requirePermission('access', 'update'), async (req, res) => {
-  const target = await queryOne('SELECT * FROM users WHERE id = $1', [req.params.id]);
+  const target = await queryOne<Record<string, unknown>>('SELECT * FROM users WHERE id = $1', [req.params.id]);
   if (!target) return res.status(404).json({ error: 'Not found' });
   const me = await ensureAppUser(req);
+  const targetIsSuper = Boolean(target.is_super_admin);
+  const meIsSuper = isSuperAdminUser(me);
 
-  const { role, active, departmentAccess, permissions } = req.body || {};
-  if (role === 'admin' && me?.role !== 'admin') return res.status(403).json({ error: 'Only admin can assign admin role' });
-  if (target.role === 'admin' && me?.role !== 'admin') return res.status(403).json({ error: 'Only admin can change admin accounts' });
+  const { role, active, departmentAccess, permissions, isSuperAdmin } = req.body || {};
+  if (role === 'admin' && me?.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Admin / Super Admin can assign the Admin role' });
+  }
+  if (target.role === 'admin' && me?.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Admin / Super Admin can change Admin accounts' });
+  }
+  if (targetIsSuper && !meIsSuper) {
+    return res.status(403).json({ error: 'Only a Super Admin can change Super Admin accounts' });
+  }
+  if (typeof isSuperAdmin === 'boolean') {
+    if (!meIsSuper) return res.status(403).json({ error: 'Only a Super Admin can grant or revoke Super Admin' });
+    if (req.params.id === req.user!.sub && isSuperAdmin === false) {
+      return res.status(400).json({ error: 'Cannot revoke your own Super Admin authority' });
+    }
+  }
   if (req.params.id === req.user!.sub && active === false) return res.status(400).json({ error: 'Cannot deactivate yourself' });
 
-  if (role) await query('UPDATE users SET role = $1 WHERE id = $2', [role, req.params.id]);
+  if (role) {
+    await query('UPDATE users SET role = $1 WHERE id = $2', [role, req.params.id]);
+    // Demoting from admin clears super-admin elevation
+    if (role !== 'admin') {
+      await query('UPDATE users SET is_super_admin = 0 WHERE id = $1', [req.params.id]);
+    }
+  }
   if (typeof active === 'boolean') await query('UPDATE users SET active = $1 WHERE id = $2', [active ? 1 : 0, req.params.id]);
+  if (typeof isSuperAdmin === 'boolean') {
+    await query('UPDATE users SET is_super_admin = $1, role = CASE WHEN $1 = 1 THEN \'admin\' ELSE role END WHERE id = $2', [
+      isSuperAdmin ? 1 : 0,
+      req.params.id,
+    ]);
+  }
   if (departmentAccess) {
     await query('UPDATE users SET department_access = $1 WHERE id = $2', [
       JSON.stringify(departmentAccess),

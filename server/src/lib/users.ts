@@ -17,6 +17,8 @@ export interface AppUser {
   mustChangePassword?: boolean;
   isDemo?: boolean;
   mfaEnabled?: boolean;
+  /** Break-glass platform owner: full access + authority over other admins. */
+  isSuperAdmin?: boolean;
 }
 
 export function toAppUser(row: Record<string, unknown>, permissions?: PermissionSet): AppUser {
@@ -39,10 +41,21 @@ export function toAppUser(row: Record<string, unknown>, permissions?: Permission
     mustChangePassword: Boolean(row.must_change_password),
     isDemo: Boolean(row.is_demo),
     mfaEnabled: Boolean(row.mfa_enabled),
+    isSuperAdmin: Boolean(row.is_super_admin),
   };
 }
 
+/** Super Admin or tenant Admin — full org visibility without team assignment. */
+export function isElevatedAdmin(user: Pick<AppUser, 'role' | 'isSuperAdmin'> | null | undefined): boolean {
+  return user?.role === 'admin';
+}
+
+export function isSuperAdminUser(user: Pick<AppUser, 'role' | 'isSuperAdmin'> | null | undefined): boolean {
+  return Boolean(user?.role === 'admin' && user?.isSuperAdmin);
+}
+
 export async function loadUserPermissions(userId: string, role: Role): Promise<PermissionSet> {
+  // Admin + Super Admin always receive the full matrix (no template thinning).
   if (role === 'admin') return defaultRolePermissions.admin;
 
   const overrides = await query<{ module_id: string; actions: Action[] }>(

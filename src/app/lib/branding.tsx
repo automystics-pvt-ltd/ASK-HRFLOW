@@ -19,9 +19,9 @@ const defaults: BrandingState = {
     website: '',
   },
   theme: {
-    primary: '#0b57f0',
-    secondary: '#0a2a7a',
-    accent: '#1d6bff',
+    primary: '#007AFF',
+    secondary: '#1C1C1E',
+    accent: '#007AFF',
     mode: 'system',
     logoSize: 'md',
   },
@@ -45,29 +45,30 @@ function mixWithWhite(hex: string, amount: number): string {
 
 function applyThemeVars(theme: BrandingTheme) {
   const root = document.documentElement;
-  const primary = theme.primary || '#0b57f0';
-  const secondary = theme.secondary || '#0a2a7a';
-  const accent = theme.accent || '#1d6bff';
+  const primary = theme.primary || '#007AFF';
+  const secondary = theme.secondary || '#1C1C1E';
+  const accent = theme.accent || '#007AFF';
 
   // Solid action color for all primary buttons / CTAs
   root.style.setProperty('--primary', primary);
   root.style.setProperty('--primary-foreground', '#ffffff');
   root.style.setProperty('--ring', accent);
+  root.style.setProperty('--sidebar-primary', primary);
+  root.style.setProperty('--sidebar-ring', accent);
 
-  // Soft surfaces derived from primary so outline/secondary/ghost stay uniform
-  root.style.setProperty('--secondary', mixWithWhite(primary, 0.9));
-  root.style.setProperty('--secondary-foreground', primary);
-  root.style.setProperty('--accent', mixWithWhite(primary, 0.88));
+  // Soft surfaces derived from primary (keep Apple neutrals for chrome)
+  root.style.setProperty('--accent', mixWithWhite(primary, 0.9));
   root.style.setProperty('--accent-foreground', primary);
+  root.style.setProperty('--sidebar-accent-foreground', primary);
 
   root.style.setProperty('--brand-primary', primary);
   root.style.setProperty('--brand-secondary', secondary);
   root.style.setProperty('--brand-accent', accent);
 
-  // Side navigation panel
+  // Legacy gradient hooks (login hero / optional panels)
   root.style.setProperty('--sidebar-from', primary);
   root.style.setProperty('--sidebar-to', secondary);
-  root.style.setProperty('--sidebar-accent', accent);
+  root.style.setProperty('--sidebar-accent-solid', accent);
 }
 
 export function BrandProvider({ children }: { children: React.ReactNode }) {

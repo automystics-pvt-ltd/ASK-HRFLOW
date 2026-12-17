@@ -34,6 +34,10 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   });
   const body = await parseJson(res);
   if (!res.ok) {
+    // Session expired / cleared — bounce to login without a hard redirect loop on auth endpoints
+    if (res.status === 401 && !path.startsWith('/api/auth/')) {
+      window.dispatchEvent(new CustomEvent('hrflow:session-expired'));
+    }
     const msg =
       (body && typeof body === 'object' && 'error' in body && String((body as { error: string }).error)) ||
       res.statusText ||

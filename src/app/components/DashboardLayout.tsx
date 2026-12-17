@@ -3,7 +3,7 @@ import { Button } from './ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from './ui/sheet';
 import { Switch } from './ui/switch';
-import { useAccess, roleLabels } from '../lib/access';
+import { displayRoleLabel, useAccess } from '../lib/access';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu';
 import { BrandLockup } from './Brand';
 import { useBranding } from '../lib/branding';
@@ -57,17 +57,13 @@ function NavList({
   items,
   activeTab,
   onSelect,
-  onDark,
-  accent,
 }: {
   items: typeof menuItems;
   activeTab: string;
   onSelect: (id: string) => void;
-  onDark?: boolean;
-  accent?: string;
 }) {
   return (
-    <nav className="flex flex-col gap-1">
+    <nav className="flex flex-col gap-1" aria-label="Modules">
       {items.map((item) => {
         const Icon = item.icon;
         const isActive = activeTab === item.id;
@@ -76,27 +72,15 @@ function NavList({
             key={item.id}
             type="button"
             onClick={() => onSelect(item.id)}
-            style={
-              onDark && isActive
-                ? { borderLeftColor: accent || 'var(--sidebar-accent, #3cd0f5)' }
-                : undefined
-            }
             className={[
-              'w-full flex items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm transition-colors',
-              onDark
-                ? isActive
-                  ? 'bg-white/15 text-white border-l-2 font-medium'
-                  : 'text-white/80 hover:bg-white/10 hover:text-white'
-                : isActive
-                  ? 'bg-accent text-foreground font-medium'
-                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+              'group w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm motion-safe',
+              'min-h-11',
+              isActive
+                ? 'bg-primary/10 text-primary font-medium shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_18%,transparent)]'
+                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
             ].join(' ')}
           >
-            <Icon
-              className={`w-5 h-5 shrink-0 ${
-                onDark ? (isActive ? 'text-white' : 'text-white/70') : isActive ? 'text-primary' : ''
-              }`}
-            />
+            <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-primary' : 'opacity-80'}`} strokeWidth={1.75} />
             <span className="truncate">{item.label}</span>
           </button>
         );
@@ -105,18 +89,11 @@ function NavList({
   );
 }
 
-function SidebarCopyright({ onDark = false }: { onDark?: boolean }) {
+function SidebarCopyright() {
   const { company } = useBranding();
-  const legal =
-    company.legalName ||
-    company.name ||
-    'Automystics Technologies Pvt Ltd';
+  const legal = company.legalName || company.name || 'Automystics Technologies Pvt Ltd';
   return (
-    <div
-      className={`px-4 py-3 border-t text-[10px] leading-snug ${
-        onDark ? 'border-white/10 text-white/55' : 'border-border text-muted-foreground'
-      }`}
-    >
+    <div className="px-4 py-3 border-t border-sidebar-border text-[10px] leading-snug text-muted-foreground">
       <p>Copyright © All rights reserved</p>
       <p className="mt-0.5 truncate" title={legal}>
         @{legal.replace(/^@/, '')}
@@ -125,22 +102,38 @@ function SidebarCopyright({ onDark = false }: { onDark?: boolean }) {
   );
 }
 
+function SidebarPanel({
+  visibleItems,
+  activeTab,
+  onSelect,
+}: {
+  visibleItems: typeof menuItems;
+  activeTab: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <>
+      <div className="p-5 lg:p-6 border-b border-sidebar-border shrink-0">
+        <BrandLockup />
+      </div>
+      <div className="p-3 lg:p-4 flex-1 overflow-y-auto min-h-0">
+        <NavList items={visibleItems} activeTab={activeTab} onSelect={onSelect} />
+      </div>
+      <SidebarCopyright />
+    </>
+  );
+}
+
 export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDarkMode, children }: DashboardLayoutProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [profileAvatar, setProfileAvatar] = useState<string | null>(null);
-  const { user, role, can, unread, logout } = useAccess();
-  const { theme } = useBranding();
+  const { user, can, unread, logout } = useAccess();
   const visibleItems = menuItems.filter((m) => can(m.id, 'read'));
   const bottomItems = visibleItems
     .filter((m) => ['dashboard', 'employees', 'attendance', 'payroll', 'performance', 'settings'].includes(m.id))
     .slice(0, 5);
   const pageTitle = menuItems.find((m) => m.id === activeTab)?.label ?? 'Dashboard';
-  const sidebarFrom = theme.primary || 'var(--sidebar-from, #061a52)';
-  const sidebarTo = theme.secondary || 'var(--sidebar-to, #0a2a7a)';
-  const sidebarAccent = theme.accent || 'var(--sidebar-accent, #3cd0f5)';
-  const sidebarPanelStyle: React.CSSProperties = {
-    backgroundImage: `linear-gradient(180deg, ${sidebarFrom} 0%, ${sidebarTo} 100%)`,
-  };
+  const roleLabel = displayRoleLabel(user);
 
   useEffect(() => {
     let cancelled = false;
@@ -171,30 +164,17 @@ export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDar
   };
 
   return (
-    <div className="min-h-svh w-full flex bg-gradient-to-br from-background via-background to-secondary/10">
-      {/* Desktop / tablet sidebar — theme-driven colors from Admin branding */}
+    <div className="min-h-svh w-full flex bg-background">
+      {/* Desktop glass sidebar */}
       <aside
-        className="hidden md:flex w-64 lg:w-72 shrink-0 flex-col sticky top-0 h-svh border-r border-white/10 text-white z-30"
-        style={sidebarPanelStyle}
+        className="hidden md:flex w-64 lg:w-[17.5rem] shrink-0 flex-col sticky top-0 h-svh z-30 border-r border-sidebar-border glass-surface"
         aria-label="Primary"
       >
-        <div className="p-5 lg:p-6 border-b border-white/10 shrink-0">
-          <BrandLockup onDark />
-        </div>
-        <div className="p-3 lg:p-4 flex-1 overflow-y-auto min-h-0">
-          <NavList
-            items={visibleItems}
-            activeTab={activeTab}
-            onSelect={go}
-            onDark
-            accent={sidebarAccent}
-          />
-        </div>
-        <SidebarCopyright onDark />
+        <SidebarPanel visibleItems={visibleItems} activeTab={activeTab} onSelect={go} />
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0 min-h-svh">
-        <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 px-3 sm:px-4 py-3 shadow-sm">
+        <header className="sticky top-0 z-40 border-b border-border/80 glass-surface px-3 sm:px-5 py-3">
           <div className="flex items-center gap-2 sm:gap-3">
             <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
               <SheetTrigger asChild>
@@ -202,25 +182,13 @@ export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDar
                   <Menu className="w-5 h-5" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="left" className="w-[min(18rem,85vw)] p-0 border-0 text-white flex flex-col" style={sidebarPanelStyle}>
+              <SheetContent side="left" className="w-[min(18rem,85vw)] p-0 border-sidebar-border glass-surface flex flex-col">
                 <SheetTitle className="sr-only">Navigation menu</SheetTitle>
-                <div className="p-5 border-b border-white/10 shrink-0">
-                  <BrandLockup onDark />
-                </div>
-                <div className="p-3 overflow-y-auto flex-1 min-h-0">
-                  <NavList
-                    items={visibleItems}
-                    activeTab={activeTab}
-                    onSelect={go}
-                    onDark
-                    accent={sidebarAccent}
-                  />
-                </div>
-                <SidebarCopyright onDark />
+                <SidebarPanel visibleItems={visibleItems} activeTab={activeTab} onSelect={go} />
               </SheetContent>
             </Sheet>
 
-            <h1 className="text-base sm:text-lg lg:text-xl font-medium truncate shrink-0 max-w-[40%] sm:max-w-none">
+            <h1 className="text-base sm:text-lg lg:text-[1.25rem] font-semibold tracking-tight truncate shrink-0 max-w-[40%] sm:max-w-none">
               {pageTitle}
             </h1>
 
@@ -228,10 +196,7 @@ export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDar
               <GlobalSearchBar
                 onNavigate={(tab, meta) => {
                   if (meta?.employeeId || meta?.department || meta?.position) {
-                    sessionStorage.setItem(
-                      'global-search',
-                      meta.department || meta.position || '',
-                    );
+                    sessionStorage.setItem('global-search', meta.department || meta.position || '');
                     window.dispatchEvent(
                       new CustomEvent('global-search', {
                         detail: meta.department || meta.position || '',
@@ -243,23 +208,23 @@ export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDar
               />
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 ml-auto">
-              <div className="flex items-center gap-1.5">
-                <Sun className="w-4 h-4 hidden sm:block" />
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
+              <div className="flex items-center gap-1.5 rounded-full bg-muted/50 px-2 py-1">
+                <Sun className="w-3.5 h-3.5 text-muted-foreground hidden sm:block" />
                 <Switch checked={isDarkMode} onCheckedChange={toggleDarkMode} aria-label="Toggle dark mode" />
-                <Moon className="w-4 h-4 hidden sm:block" />
+                <Moon className="w-3.5 h-3.5 text-muted-foreground hidden sm:block" />
               </div>
 
               <Button
                 variant="ghost"
                 size="icon"
-                className="relative"
+                className="relative rounded-full"
                 aria-label={`Notifications, ${unread} unread`}
                 onClick={() => setActiveTab('notifications')}
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-5 h-5" strokeWidth={1.75} />
                 {unread > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-destructive text-[10px] leading-4 text-white text-center">
+                  <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-destructive text-[10px] leading-4 text-white text-center">
                     {unread}
                   </span>
                 )}
@@ -268,23 +233,28 @@ export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDar
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
-                    className="flex items-center gap-2 rounded-full focus:outline-none focus-visible:ring-2 ring-primary"
+                    className="flex items-center gap-2 rounded-full focus:outline-none focus-visible:ring-2 ring-primary/40 px-1 py-0.5 hover:bg-muted/60 motion-safe"
                     aria-label="Account menu"
                   >
-                    <Avatar className="ring-2 ring-primary/20 size-8 sm:size-9">
+                    <Avatar className="ring-2 ring-border size-8 sm:size-9">
                       {profileAvatar ? <AvatarImage src={profileAvatar} alt={user?.name || 'Profile'} /> : null}
-                      <AvatarFallback>{user?.name?.slice(0, 2).toUpperCase()}</AvatarFallback>
+                      <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+                        {user?.name?.slice(0, 2).toUpperCase()}
+                      </AvatarFallback>
                     </Avatar>
-                    <span className="hidden lg:block text-left leading-tight">
+                    <span className="hidden lg:block text-left leading-tight pr-1">
                       <span className="block text-sm font-medium">{user?.name}</span>
-                      <span className="block text-[11px] text-muted-foreground">{roleLabels[role].label}</span>
+                      <span className="block text-[11px] text-muted-foreground">{roleLabel}</span>
                     </span>
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuContent align="end" className="w-56 rounded-xl shadow-[var(--shadow-md)]">
                   <DropdownMenuLabel>
                     <div className="font-medium">{user?.name}</div>
                     <div className="text-xs font-normal text-muted-foreground">{user?.email}</div>
+                    {user?.isSuperAdmin ? (
+                      <div className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-primary">Super Admin</div>
+                    ) : null}
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -323,12 +293,12 @@ export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDar
           </div>
         </header>
 
-        <main className="flex-1 w-full min-w-0 p-3 sm:p-4 lg:p-6 pb-24 md:pb-6 overflow-x-hidden">
-          <div className="mx-auto w-full max-w-[1400px]">{children}</div>
+        <main className="flex-1 w-full min-w-0 p-3 sm:p-5 lg:p-7 pb-24 md:pb-7 overflow-x-hidden">
+          <div className="mx-auto w-full max-w-[1400px] animate-in fade-in duration-300">{children}</div>
         </main>
 
         <nav
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border/80 glass-surface pb-[env(safe-area-inset-bottom)]"
           aria-label="Mobile"
         >
           <ul className="flex justify-around">
@@ -340,11 +310,11 @@ export function DashboardLayout({ activeTab, setActiveTab, isDarkMode, toggleDar
                   <button
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex flex-col items-center gap-0.5 py-2 text-[10px] sm:text-[11px] truncate ${
-                      isActive ? 'text-primary font-medium' : 'text-muted-foreground'
+                    className={`w-full flex flex-col items-center justify-center gap-0.5 py-2.5 min-h-14 text-[10px] sm:text-[11px] truncate motion-safe ${
+                      isActive ? 'text-primary font-semibold' : 'text-muted-foreground'
                     }`}
                   >
-                    <Icon className="w-5 h-5" />
+                    <Icon className="w-5 h-5" strokeWidth={1.75} />
                     <span className="truncate max-w-full px-0.5">{item.label.split(' ')[0]}</span>
                   </button>
                 </li>
