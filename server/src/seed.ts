@@ -70,10 +70,8 @@ const hrDepts = ['Engineering', 'Product', 'Design', 'Sales', 'HR'];
 async function seedRolePermissions() {
   await query('DELETE FROM role_permissions WHERE tenant_id = $1', [DEFAULT_TENANT]);
   for (const role of ['admin', 'hr', 'employee', 'manager'] as Role[]) {
+    // Keep Access Control admin-only — do not elevate HR beyond code defaults
     const perms = { ...defaultRolePermissions[role] };
-    if (role === 'hr') {
-      perms.access = ['read', 'create', 'update'];
-    }
     for (const [moduleId, actions] of Object.entries(perms)) {
       await query(
         `INSERT INTO role_permissions (tenant_id, role, module_id, actions)
@@ -249,6 +247,8 @@ async function seed() {
         website: 'https://automystics.com',
         timezone: 'Asia/Kolkata',
         currency: 'USD',
+        // Seed employee.salary values are annual — must match toMonthlySalary()
+        salaryBasis: 'annual',
       }),
     ],
   );
@@ -258,9 +258,9 @@ async function seed() {
     [
       DEFAULT_TENANT,
       JSON.stringify({
-        primary: '#1e3a5f',
-        secondary: '#3b82f6',
-        accent: '#0ea5e9',
+        primary: '#007AFF',
+        secondary: '#1C1C1E',
+        accent: '#007AFF',
         mode: 'system',
       }),
     ],
@@ -348,7 +348,7 @@ async function seed() {
 
   // Seed salary structures from employee annual salary (monthly basic)
   const activeEmps = await query<{ id: number; salary: string | number }>(
-    `SELECT id, salary FROM employees WHERE tenant_id = $1 AND status = 'Active'`,
+    `SELECT id, salary FROM employees WHERE tenant_id = $1 AND status IN ('Active','On Leave')`,
     [DEFAULT_TENANT],
   );
   for (const emp of activeEmps) {

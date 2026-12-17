@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { DEFAULT_TENANT, query, queryOne } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/rbac.js';
 import { isoDate } from '../lib/dates.js';
 import { canViewEmployeeActivity } from '../lib/team.js';
 
@@ -8,8 +9,13 @@ const router = Router();
 
 router.get('/employee/:userId', requireAuth, async (req, res) => {
   const targetUserId = String(req.params.userId);
-  const allowed = await canViewEmployeeActivity(req.user!.sub, req.user!.role, targetUserId);
+  const role = req.appUser?.role || req.user!.role;
+  // Self-service always allowed; team/org viewers need reports:read (enforced via canView + role)
+  const allowed = await canViewEmployeeActivity(req.user!.sub, role, targetUserId);
   if (!allowed) return res.status(403).json({ error: 'Forbidden' });
+  if (targetUserId !== req.user!.sub && role === 'employee') {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
 
   const year = Number(req.query.year) || new Date().getFullYear();
   const user = await queryOne<{ id: string; name: string; email: string; department: string }>(
@@ -125,8 +131,8 @@ router.get('/employee/:userId', requireAuth, async (req, res) => {
   });
 });
 
-router.get('/report', requireAuth, async (req, res) => {
-  const role = req.user!.role;
+router.get('/report', requireAuth, requirePermission('reports', 'read'), async (req, res) => {
+  const role = req.appUser?.role || req.user!.role;
   if (!['admin', 'hr', 'manager'].includes(role)) {
     return res.status(403).json({ error: 'Forbidden' });
   }
@@ -263,8 +269,8 @@ router.get('/report', requireAuth, async (req, res) => {
 });
 
 /** Manager/HR/Admin team presence + planned leave for dashboards */
-router.get('/team-dashboard', requireAuth, async (req, res) => {
-  const role = req.user!.role;
+router.get('/team-dashboard', requireAuth, requirePermission('dashboard', 'read'), async (req, res) => {
+  const role = req.appUser?.role || req.user!.role;
   if (!['admin', 'hr', 'manager'].includes(role)) {
     return res.status(403).json({ error: 'Forbidden' });
   }

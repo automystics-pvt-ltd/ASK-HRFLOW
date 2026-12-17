@@ -6,12 +6,22 @@ import { getFullUser } from '../lib/users.js';
 
 export const COOKIE = 'hrflow_token';
 
+function jwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (secret && secret.trim()) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET must be set in production');
+  }
+  return 'dev-secret-change-me';
+}
+
 export interface AuthUser {
   sub: string;
   role: Role;
   email: string;
   name?: string;
   permissions?: PermissionSet;
+  isSuperAdmin?: boolean;
 }
 
 declare global {
@@ -26,7 +36,7 @@ declare global {
 export function signToken(payload: { id: string; role: Role; email: string }, rememberMe = false) {
   return jwt.sign(
     { sub: payload.id, role: payload.role, email: payload.email },
-    process.env.JWT_SECRET || 'dev-secret-change-me',
+    jwtSecret(),
     { expiresIn: rememberMe ? '30d' : '12h' },
   );
 }
@@ -38,7 +48,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
     return next();
   }
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'dev-secret-change-me') as AuthUser;
+    const decoded = jwt.verify(token, jwtSecret()) as AuthUser;
     req.user = { sub: decoded.sub, role: decoded.role, email: decoded.email };
     next();
   } catch {
@@ -48,16 +58,49 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
   }
 }
 
-export async function attachUser(req: Request, _res: Response, next: NextFunction) {
-  if (req.user?.sub) {
-    req.appUser = await getFullUser(req.user.sub);
-    if (req.appUser?.permissions) req.user.permissions = req.appUser.permissions;
+export async function attachUser(req: Request, res: Response, next: NextFunction) {
+  if (!req.user?.sub) return next();
+  try {
+    const full = await getFullUser(req.user.sub);
+    if (!full || !full.active) {
+      clearAuthCookie(res);
+      req.user = null;
+      req.appUser = undefined;
+      return next();
+    }
+    // Prefer live DB role / permissions over stale JWT claims
+    req.appUser = full;
+    req.user.role = full.role;
+    req.user.email = full.email;
+    req.user.name = full.name;
+    req.user.permissions = full.permissions;
+    req.user.isSuperAdmin = full.isSuperAdmin;
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
+
+/** Paths allowed while must_change_password is set. */
+const MUST_CHANGE_ALLOW = new Set([
+  '/api/auth/me',
+  '/api/auth/logout',
+  '/api/auth/change-password',
+  '/api/health',
+]);
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.user?.sub) return res.status(401).json({ error: 'Unauthorized' });
+  if (!req.appUser || !req.appUser.active) {
+    clearAuthCookie(res);
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (req.appUser.mustChangePassword) {
+    const pathOnly = (req.originalUrl || req.url || '').split('?')[0];
+    if (!MUST_CHANGE_ALLOW.has(pathOnly)) {
+      return res.status(403).json({ error: 'Password change required', mustChangePassword: true });
+    }
+  }
   next();
 }
 

@@ -7,7 +7,7 @@ import { getReportingCurrency, getSalaryBasis, toMonthlySalary } from '../lib/or
 const router = Router();
 
 router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async (req, res) => {
-  const role = req.user!.role;
+  const role = req.appUser?.role || req.user!.role;
   const userId = req.user!.sub;
 
   const empFilters = ['tenant_id = $1'];
@@ -42,17 +42,27 @@ router.get('/stats', requireAuth, requirePermission('dashboard', 'read'), async 
   }
   const [leave] = await query<{ pending: number | string }>(leaveSql, leaveParams);
 
-  const [ts] = await query<{ pending: number | string }>(
-    `SELECT COUNT(*) AS pending FROM timesheets WHERE tenant_id = $1 AND status = 'submitted'`,
-    [DEFAULT_TENANT],
-  );
+  let tsSql = `SELECT COUNT(*) AS pending FROM timesheets WHERE tenant_id = $1 AND status = 'submitted'`;
+  const tsParams: unknown[] = [DEFAULT_TENANT];
+  if (role === 'employee') {
+    tsSql += ` AND user_id = $2`;
+    tsParams.push(userId);
+  } else if (role === 'manager') {
+    tsSql = `SELECT COUNT(*) AS pending FROM timesheets t
+      INNER JOIN employees e ON e.user_id = t.user_id AND e.tenant_id = t.tenant_id
+      WHERE t.tenant_id = $1 AND t.status = 'submitted' AND e.manager_user_id = $2`;
+    tsParams.push(userId);
+  }
+  const [ts] = await query<{ pending: number | string }>(tsSql, tsParams);
 
   // Payroll aggregates are confidential — Admin/HR see team/company totals; employees see own; managers never.
+  // Include Active + On Leave (still on payroll); exclude terminated/inactive/resigned.
   const salaryBasis = await getSalaryBasis();
   let monthlyPayroll: number | null = null;
   if (role === 'admin' || role === 'hr' || role === 'employee') {
+    const payrollStatusSql = `${empWhere} AND status IN ('Active','On Leave')`;
     const salaryRows = await query<{ salary: number | string }>(
-      `SELECT salary FROM employees WHERE ${empWhere} AND status = 'Active'`,
+      `SELECT salary FROM employees WHERE ${payrollStatusSql}`,
       empParams,
     );
     monthlyPayroll = Math.round(

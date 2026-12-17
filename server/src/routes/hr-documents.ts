@@ -403,21 +403,40 @@ router.post('/generate', requireAuth, requirePermission('employees', 'create'), 
 });
 
 router.get('/generated', requireAuth, async (req, res) => {
-  const canAll = await userCan(req.user!.sub, req.user!.role, 'employees', 'read');
-  const rows = canAll
-    ? await query(
-        `SELECT id, doc_type, employee_id, employee_user_id, title, generated_by, generated_at, mime_type
-         FROM generated_documents WHERE tenant_id = $1 ORDER BY generated_at DESC`,
-        [DEFAULT_TENANT],
-      )
-    : await query(
-        `SELECT id, doc_type, employee_id, employee_user_id, title, generated_by, generated_at, mime_type
-         FROM generated_documents WHERE tenant_id = $1 AND employee_user_id = $2 ORDER BY generated_at DESC`,
-        [DEFAULT_TENANT, req.user!.sub],
-      );
+  const role = req.appUser?.role || req.user!.role;
+  // Org-wide generated docs (often include salary) — Admin/HR only. Managers: own team. Employees: self.
+  let rows;
+  if (role === 'admin' || role === 'hr') {
+    rows = await query(
+      `SELECT id, doc_type, employee_id, employee_user_id, title, generated_by, generated_at, mime_type
+       FROM generated_documents WHERE tenant_id = $1 ORDER BY generated_at DESC`,
+      [DEFAULT_TENANT],
+    );
+  } else if (role === 'manager') {
+    rows = await query(
+      `SELECT g.id, g.doc_type, g.employee_id, g.employee_user_id, g.title, g.generated_by, g.generated_at, g.mime_type
+       FROM generated_documents g
+       INNER JOIN employees e ON e.id = g.employee_id AND e.tenant_id = g.tenant_id
+       WHERE g.tenant_id = $1 AND e.manager_user_id = $2
+       ORDER BY g.generated_at DESC`,
+      [DEFAULT_TENANT, req.user!.sub],
+    );
+  } else {
+    rows = await query(
+      `SELECT id, doc_type, employee_id, employee_user_id, title, generated_by, generated_at, mime_type
+       FROM generated_documents WHERE tenant_id = $1 AND employee_user_id = $2 ORDER BY generated_at DESC`,
+      [DEFAULT_TENANT, req.user!.sub],
+    );
+  }
 
+  // Managers must not even list salary-bearing document metadata for reports
+  const isSalaryDoc = (docType: unknown) => {
+    const t = String(docType || '').toLowerCase();
+    return t.includes('payslip') || t.includes('offer') || t.includes('appointment') || t.includes('salary');
+  };
+  const visible = role === 'manager' ? rows.filter((r) => !isSalaryDoc(r.doc_type)) : rows;
   res.json({
-    documents: rows.map((r) => ({
+    documents: visible.map((r) => ({
       id: r.id,
       docType: r.doc_type,
       employeeId: r.employee_id,
@@ -431,15 +450,31 @@ router.get('/generated', requireAuth, async (req, res) => {
 });
 
 router.get('/generated/:id', requireAuth, async (req, res) => {
-  const row = await queryOne('SELECT * FROM generated_documents WHERE id = $1 AND tenant_id = $2', [
+  const row = await queryOne<Record<string, unknown>>('SELECT * FROM generated_documents WHERE id = $1 AND tenant_id = $2', [
     req.params.id,
     DEFAULT_TENANT,
   ]);
   if (!row) return res.status(404).json({ error: 'Not found' });
 
-  const canAll = await userCan(req.user!.sub, req.user!.role, 'employees', 'read');
-  if (!canAll && row.employee_user_id !== req.user!.sub) {
-    return res.status(403).json({ error: 'Forbidden' });
+  const role = req.appUser?.role || req.user!.role;
+  let allowed = false;
+  if (role === 'admin' || role === 'hr') {
+    allowed = true;
+  } else if (row.employee_user_id === req.user!.sub) {
+    allowed = true;
+  } else if (role === 'manager' && row.employee_id != null) {
+    const link = await queryOne(
+      `SELECT id FROM employees WHERE tenant_id = $1 AND id = $2 AND manager_user_id = $3 LIMIT 1`,
+      [DEFAULT_TENANT, row.employee_id, req.user!.sub],
+    );
+    allowed = Boolean(link);
+  }
+  if (!allowed) return res.status(403).json({ error: 'Forbidden' });
+
+  // Managers must not receive salary-bearing HTML for reports
+  const docType = String(row.doc_type || '');
+  if (role === 'manager' && (docType.includes('payslip') || docType.includes('offer') || docType.includes('appointment'))) {
+    return res.status(403).json({ error: 'Salary documents are restricted to Admin and HR' });
   }
 
   if (req.query.format === 'json') {

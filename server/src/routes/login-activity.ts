@@ -32,7 +32,7 @@ function mapRow(r: Record<string, unknown>, timezone: string) {
 }
 
 router.get('/', requireAuth, requirePermission('login-activity', 'read'), async (req, res) => {
-  const role = req.user!.role;
+  const role = req.appUser?.role || req.user!.role;
   if (!['admin', 'hr', 'manager'].includes(role)) {
     return res.status(403).json({ error: 'Forbidden' });
   }
@@ -49,11 +49,15 @@ router.get('/', requireAuth, requirePermission('login-activity', 'read'), async 
   const params: unknown[] = [DEFAULT_TENANT];
   let idx = 2;
 
+  let team: string[] | null = null;
   if (role === 'manager') {
-    const team = await teamUserIds(req.user!.sub);
+    team = await teamUserIds(req.user!.sub);
     if (!team.length) {
       const timezone = await getCompanyTimezone();
       return res.json({ activity: [], total: 0, timezone, limit, offset });
+    }
+    if (userId && !team.includes(userId)) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     const placeholders = team.map((_, i) => `$${idx + i}`).join(',');
     filters.push(`user_id IN (${placeholders})`);
@@ -106,7 +110,7 @@ router.get('/', requireAuth, requirePermission('login-activity', 'read'), async 
 });
 
 router.get('/facets', requireAuth, requirePermission('login-activity', 'read'), async (req, res) => {
-  const role = req.user!.role;
+  const role = req.appUser?.role || req.user!.role;
   if (!['admin', 'hr', 'manager'].includes(role)) {
     return res.status(403).json({ error: 'Forbidden' });
   }
